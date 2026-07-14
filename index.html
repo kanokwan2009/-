@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>โรงเรียนร้าง: หนีผีสูตรคูณ V5.5 (Joystick Update)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght=400;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050505; color: white; font-family: 'Sarabun', sans-serif; touch-action: none; user-select: none; }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        .ui-layer { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; pointer-events: none; display: flex; flex-direction: column; }
+        .pointer-auto { pointer-events: auto; }
+        
+        /* Animations */
+        @keyframes flashRed { 0% { background-color: rgba(255,0,0,0.8); } 100% { background-color: transparent; } }
+        .flash-red { animation: flashRed 0.5s ease-out; }
+        
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            10% { transform: translate(-1px, -2px) rotate(-1deg); }
+            20% { transform: translate(-3px, 0px) rotate(1deg); }
+            30% { transform: translate(3px, 2px) rotate(0deg); }
+            40% { transform: translate(1px, -1px) rotate(1deg); }
+            50% { transform: translate(-1px, 2px) rotate(-1deg); }
+            60% { transform: translate(-3px, 1px) rotate(0deg); }
+            70% { transform: translate(3px, 1px) rotate(-1deg); }
+            80% { transform: translate(-1px, -1px) rotate(1deg); }
+            90% { transform: translate(1px, 2px) rotate(0deg); }
+            100% { transform: translate(1px, -2px) rotate(-1deg); }
+        }
+        .shake-light { animation: shake 0.5s; }
+        .shake-heavy { animation: shake 0.1s infinite; }
+        
+        @keyframes heartbeat { 0% { transform: scale(1); opacity: 0.2; } 50% { transform: scale(1.1); opacity: 0.6; } 100% { transform: scale(1); opacity: 0.2; } }
+        .vignette-danger { box-shadow: inset 0 0 150px rgba(255, 0, 0, 0.5); animation: heartbeat 0.8s infinite; }
+
+        /* UI Styling */
+        .glass-panel { background: rgba(10, 10, 15, 0.85); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.1); border-radius: 1rem; }
+        .btn { padding: 0.75rem 1.5rem; border-radius: 0.5rem; font-weight: bold; transition: all 0.2s; cursor: pointer; text-align: center; }
+        .btn-primary { background: #b91c1c; color: white; border: 2px solid #7f1d1d; }
+        .btn-primary:hover { background: #dc2626; transform: scale(1.05); }
+        .btn-primary:active { transform: scale(0.95); }
+        .char-card { border: 2px solid transparent; cursor: pointer; transition: all 0.2s; background: rgba(0,0,0,0.5); }
+        .char-card.selected { border-color: #b91c1c; background: rgba(185, 28, 28, 0.2); }
+        
+        /* Touch Joystick Container */
+        #joystickContainer {
+            position: absolute;
+            bottom: 40px;
+            left: 40px;
+            width: 120px;
+            height: 120px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            border-radius: 50%;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            touch-action: none;
+        }
+        #joystickKnob {
+            width: 50px;
+            height: 50px;
+            background: rgba(239, 68, 68, 0.75);
+            border: 2px solid rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            position: absolute;
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.5);
+            transition: background 0.1s;
+        }
+
+        #jumpScareOverlay, #winCutsceneOverlay, #loseCutsceneOverlay { display: none; position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 50; background: black; }
+        
+        .answer-slot-highlight { background: rgba(239, 68, 68, 0.2); border: 2px dashed #ef4444; padding: 2px 12px; border-radius: 6px; color: #f87171; display: inline-block; }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="flashOverlay" class="absolute inset-0 pointer-events-none z-[5]"></div>
+
+    <div id="uiLayer" class="ui-layer">
+        
+        <div id="lobbyUI" class="pointer-auto flex-1 flex items-center justify-center p-4">
+            <div class="glass-panel w-full max-w-4xl p-6 flex flex-col md:flex-row gap-6 shadow-2xl">
+                <div class="flex-1 flex flex-col gap-4">
+                    <h1 class="text-4xl md:text-5xl font-extrabold text-red-600 drop-shadow-[0_0_10px_rgba(220,38,38,0.8)] tracking-wider">
+                        โรงเรียนร้าง: หนีผีสูตรคูณ
+                    </h1>
+                    <p class="text-gray-400 text-sm">เกมฝึกคำนวณคณิตศาสตร์ เอาชีวิตรอดจากความมืด (สะสมครบ 100 คะแนนเพื่อชนะและหนีรอด!)</p>
+                    
+                    <div class="grid grid-cols-2 gap-4 mt-2">
+                        <div class="col-span-2">
+                            <label class="block text-gray-300 text-sm mb-1">ระดับความยาก</label>
+                            <select id="diffSelect" class="w-full bg-gray-900 border border-gray-700 rounded p-2 text-white">
+                                <option value="easy">ง่ายมาก (พลัง 5, ผีช้า)</option>
+                                <option value="medium" selected>ปานกลาง (พลัง 3, ผีปกติ)</option>
+                                <option value="hard">ท้าทาย (พลัง 3, ผีเร็ว, หมอกหนา)</option>
+                            </select>
+                        </div>
+                        <div class="col-span-2">
+                            <label class="block text-gray-300 text-sm mb-1">ฝึกสูตรคูณแม่</label>
+                            <select id="tableSelect" class="w-full bg-gray-900 border border-gray-700 rounded p-2 text-white">
+                                <option value="all">สุ่มทั้งหมด (แม่ 2 - 12)</option>
+                                <option value="2">แม่ 2</option>
+                                <option value="3">แม่ 3</option>
+                                <option value="4">แม่ 4</option>
+                                <option value="5">แม่ 5</option>
+                                <option value="6">แม่ 6</option>
+                                <option value="7">แม่ 7</option>
+                                <option value="8">แม่ 8</option>
+                                <option value="9">แม่ 9</option>
+                                <option value="10">แม่ 10</option>
+                                <option value="11">แม่ 11</option>
+                                <option value="12">แม่ 12</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 flex gap-2 text-sm text-gray-400 bg-black/40 p-3 rounded">
+                        <span class="text-xl">🏆</span> 
+                        <div>
+                            <div>คะแนนสูงสุด: <span id="highScoreText" class="text-yellow-400 font-bold">0</span></div>
+                            <div>จำนวนครั้งที่เล่น: <span id="playCountText" class="text-blue-400 font-bold">0</span></div>
+                        </div>
+                    </div>
+
+                    <button id="startBtn" class="btn btn-primary mt-auto text-xl w-full py-4 uppercase tracking-widest shadow-[0_0_15px_rgba(185,28,28,0.5)]">
+                        เริ่มหลอน
+                    </button>
+                    <button id="ruleBtn" class="text-gray-400 hover:text-white text-sm underline pb-2">วิธีการเล่น</button>
+                </div>
+
+                <div class="flex-1 bg-black/40 rounded-xl p-4 flex flex-col">
+                    <h2 class="text-xl font-bold text-gray-200 mb-4 text-center border-b border-gray-700 pb-2">เลือกตัวละคร</h2>
+                    <div class="grid grid-cols-2 gap-3 overflow-y-auto max-h-[300px] pr-2" id="charSelectContainer">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="hudUI" style="display: none;" class="w-full p-4 flex justify-between items-start">
+            <div class="flex gap-4">
+                <div class="glass-panel px-4 py-2 flex items-center gap-2">
+                    <span class="text-2xl">❤️</span>
+                    <span id="livesDisplay" class="text-2xl font-bold text-red-500">3</span>
+                </div>
+                <div class="glass-panel px-4 py-2 flex items-center gap-2">
+                    <span class="text-2xl">⭐</span>
+                    <span id="scoreDisplay" class="text-2xl font-bold text-yellow-400">0</span>
+                    <span class="text-xs text-gray-400">/ 100</span>
+                </div>
+            </div>
+            <div id="hudQuestion" class="glass-panel px-6 py-2 flex flex-col items-center border-blue-500 border-2 shadow-[0_0_15px_rgba(59,130,246,0.3)]">
+                <span class="text-xs text-gray-400 mb-1">จงเดินเข้าช่องคำตอบที่ถูกต้อง</span>
+                <div class="text-3xl font-extrabold text-white tracking-widest flex items-center gap-2">
+                    <span id="hudQuestionText"></span>
+                    <span class="answer-slot-highlight">[ ? ]</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="joystickContainer" class="pointer-auto">
+            <div id="joystickKnob"></div>
+        </div>
+    </div>
+
+    <canvas id="jumpScareOverlay"></canvas>
+    <canvas id="winCutsceneOverlay"></canvas>
+    <canvas id="loseCutsceneOverlay"></canvas>
+
+    <script>
+        // --- System Variables ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const jsCanvas = document.getElementById('jumpScareOverlay');
+        const jsCtx = jsCanvas.getContext('2d');
+        const winCanvas = document.getElementById('winCutsceneOverlay');
+        const winCtx = winCanvas.getContext('2d');
+        const loseCanvas = document.getElementById('loseCutsceneOverlay');
+        const loseCtx = loseCanvas.getContext('2d');
+        
+        let width, height;
+        let gameState = 'lobby'; 
+        let lastTime = 0;
+        let frameCount = 0;
+        
+        let score = 0;
+        let lives = 3;
+        let maxLives = 3;
+        const targetScore = 100; 
+        let highScore = parseInt(localStorage.getItem('ghostMath_highScore')) || 0;
+        let playCount = parseInt(localStorage.getItem('ghostMath_playCount')) || 0;
+        
+        let difficulty = 'medium'; 
+        let selectedTable = 'all';
+        let selectedCharIdx = 0;
+
+        // --- Improved Audio System (Synthesized SFX) ---
+        let audioCtx;
+        const AudioSys = {
+            init: function() {
+                try {
+                    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    if (audioCtx.state === 'suspended') audioCtx.resume();
+                } catch(e) {
+                    console.warn("Web Audio not supported or blocked", e);
+                }
+            },
+            playTone: function(freq, type, duration, vol=0.1) {
+                if(!audioCtx) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + duration);
+            },
+            playDing: () => AudioSys.playTone(600, 'sine', 0.15, 0.3),
+            playBuzz: () => AudioSys.playTone(130, 'sawtooth', 0.6, 0.4),
+            playVictoryFanfare: () => {
+                if(!audioCtx) return;
+                const now = audioCtx.currentTime;
+                const notes = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99, 1046.50]; 
+                notes.forEach((freq, idx) => {
+                    setTimeout(() => { AudioSys.playTone(freq, 'sine', 0.5, 0.2); }, idx * 120);
+                });
+            },
+            playCrunch: () => {
+                if(!audioCtx) return;
+                AudioSys.playTone(70, 'sawtooth', 0.5, 0.6);
+                AudioSys.playTone(110, 'triangle', 0.4, 0.5);
+            },
+            playFootstep: () => {
+                if(!audioCtx) return;
+                const bufferSize = audioCtx.sampleRate * 0.08;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                
+                const noise = audioCtx.createBufferSource(); 
+                noise.buffer = buffer;
+                
+                const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 350;
+                const gain = audioCtx.createGain(); gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.08);
+                noise.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination); noise.start();
+            },
+            playHeartbeat: () => {
+                if(!audioCtx) return;
+                const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+                osc.frequency.setValueAtTime(55, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(25, audioCtx.currentTime + 0.25);
+                gain.gain.setValueAtTime(0.6, audioCtx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.25);
+                osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.25);
+            },
+            playScream: () => {
+                if(!audioCtx) return;
+                const osc = audioCtx.createOscillator(); const osc2 = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+                osc.type = 'sawtooth'; osc2.type = 'square';
+                osc.frequency.setValueAtTime(900, audioCtx.currentTime); osc.frequency.exponentialRampToValueAtTime(150, audioCtx.currentTime + 1.6);
+                osc2.frequency.setValueAtTime(1100, audioCtx.currentTime); osc2.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 1.6);
+                gain.gain.setValueAtTime(0.9, audioCtx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 1.6);
+                osc.connect(gain); osc2.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc2.start(); osc.stop(audioCtx.currentTime + 1.6); osc2.stop(audioCtx.currentTime + 1.6);
+            },
+            playGhostLaugh: () => {
+                if(!audioCtx) return;
+                for(let i=0; i<3; i++){
+                    setTimeout(() => {
+                        const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+                        osc.type = 'sine'; osc.frequency.setValueAtTime(140 + (Math.random()*40), audioCtx.currentTime);
+                        osc.frequency.linearRampToValueAtTime(90, audioCtx.currentTime + 0.25);
+                        gain.gain.setValueAtTime(0.12, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.25);
+                        osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.25);
+                    }, i * 220);
+                }
+            }
+        };
+
+        const CHARACTERS = [
+            { name: "เดช (ด.ช.)", colorHead: '#ffcd94', colorBody: '#2563eb', speed: 200, radius: 15 },
+            { name: "ยิม (ด.ญ.)", colorHead: '#ffcd94', colorBody: '#db2777', speed: 210, radius: 14 },
+            { name: "แจ๋ม (คุณครู)", colorHead: '#ffcd94', colorBody: '#f8fafc', speed: 190, radius: 16, detail: 'glasses' },
+            { name: "สมชาย (นักสืบ)", colorHead: '#ffcd94', colorBody: '#78350f', speed: 200, radius: 15, detail: 'hat' },
+            { name: "นักล่าผี", colorHead: '#ffcd94', colorBody: '#171717', speed: 220, radius: 15, detail: 'goggles' }
+        ];
+
+        let camera = { x: 0, y: 0 };
+        const mapSize = 3000;
+
+        let player = { x: mapSize/2, y: mapSize/2, vx: 0, vy: 0, radius: 15, speed: 200, char: CHARACTERS[0], walkAnim: 0, lastStepTime: 0 };
+        let ghost = { x: 0, y: 0, radius: 25, speed: 100, baseSpeed: 100, isActive: false, floatAnim: 0, isEnraged: false, enrageTimer: 0 };
+        let currentQuestion = { num1: 0, num2: 0, ans: 0, text: "", options: [] };
+        let answersData = []; 
+        let particles = [];
+        let fogs = [];
+        let ambientLight = { flickerValue: 1, timer: 0 };
+
+        const keys = { 
+            KeyW: false, KeyA: false, KeyS: false, KeyD: false, 
+            ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false 
+        };
+
+        // --- Touch Joystick Logic ---
+        const joystickContainer = document.getElementById('joystickContainer');
+        const joystickKnob = document.getElementById('joystickKnob');
+        let joystickActive = false;
+        let joystickStart = { x: 0, y: 0 };
+        let joystickVector = { x: 0, y: 0 };
+
+        function initJoystick() {
+            const handleStart = (e) => {
+                AudioSys.init();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                joystickActive = true;
+                
+                const rect = joystickContainer.getBoundingClientRect();
+                joystickStart = {
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2
+                };
+                joystickKnob.style.background = "rgba(220, 38, 38, 1)";
+                handleMove(e);
+            };
+
+            const handleMove = (e) => {
+                if (!joystickActive) return;
+                if(e.cancelable) e.preventDefault();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+                let dx = clientX - joystickStart.x;
+                let dy = clientY - joystickStart.y;
+                let distance = Math.sqrt(dx * dx + dy * dy);
+                const maxRadius = 50; 
+
+                if (distance > maxRadius) {
+                    dx = (dx / distance) * maxRadius;
+                    dy = (dy / distance) * maxRadius;
+                    distance = maxRadius;
+                }
+
+                joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+                
+                // Normalise vector (0 to 1)
+                joystickVector.x = dx / maxRadius;
+                joystickVector.y = dy / maxRadius;
+            };
+
+            const handleEnd = () => {
+                joystickActive = false;
+                joystickVector = { x: 0, y: 0 };
+                joystickKnob.style.transform = `translate(0px, 0px)`;
+                joystickKnob.style.background = "rgba(239, 68, 68, 0.75)";
+            };
+
+            joystickContainer.addEventListener('mousedown', handleStart);
+            window.addEventListener('mousemove', handleMove);
+            window.addEventListener('mouseup', handleEnd);
+
+            joystickContainer.addEventListener('touchstart', handleStart, { passive: false });
+            window.addEventListener('touchmove', handleMove, { passive: false });
+            window.addEventListener('touchend', handleEnd);
+        }
+        initJoystick();
+
+        function resizeCanvas() {
+            width = window.innerWidth; height = window.innerHeight;
+            canvas.width = width; canvas.height = height;
+            jsCanvas.width = width; jsCanvas.height = height;
+            winCanvas.width = width; winCanvas.height = height;
+            loseCanvas.width = width; loseCanvas.height = height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function initLobbyFogs() {
+            fogs = [];
+            for(let i=0; i<30; i++) {
+                fogs.push({
+                    x: Math.random() * width, y: Math.random() * height, r: 100 + Math.random() * 200,
+                    vx: (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 10, opacity: 0.05 + Math.random() * 0.15
+                });
+            }
+        }
+        initLobbyFogs();
+
+        function renderCharSelect() {
+            const container = document.getElementById('charSelectContainer');
+            container.innerHTML = '';
+            CHARACTERS.forEach((char, idx) => {
+                const div = document.createElement('div');
+                div.className = `char-card p-2 rounded-lg flex flex-col items-center gap-2 ${idx === selectedCharIdx ? 'selected' : ''}`;
+                div.onclick = () => { selectedCharIdx = idx; renderCharSelect(); };
+                const c = document.createElement('canvas'); c.width = 60; c.height = 60;
+                drawEntity(c.getContext('2d'), 30, 30, char.radius, char.colorHead, char.colorBody, char.detail, 0);
+                div.appendChild(c);
+                const span = document.createElement('span'); span.className = "text-sm font-bold text-center"; span.innerText = char.name;
+                div.appendChild(span); container.appendChild(div);
+            });
+        }
+        renderCharSelect();
+
+        function generateQuestion() {
+            let table = (selectedTable === 'all') ? Math.floor(Math.random() * 11) + 2 : parseInt(selectedTable);
+            let multi = Math.floor(Math.random() * 12) + 1;
+            let ans = table * multi;
+            currentQuestion.num1 = table; currentQuestion.num2 = multi; currentQuestion.ans = ans; currentQuestion.text = `${table} x ${multi}`;
+
+            let wrong1 = ans + (Math.floor(Math.random() * 3) + 1) * (Math.random()>0.5?1:-1) * table;
+            if (wrong1 <= 0 || wrong1 === ans) wrong1 = ans + 2;
+            let wrong2 = ans + (Math.floor(Math.random() * 5) + 1) * (Math.random()>0.5?1:-1);
+            if (wrong2 <= 0 || wrong2 === ans || wrong2 === wrong1) wrong2 = ans - 1;
+
+            let opts = [ans, wrong1, wrong2].sort(() => Math.random() - 0.5);
+            currentQuestion.options = opts;
+            
+            document.getElementById('hudQuestionText').innerText = currentQuestion.text;
+            spawnAnswers(); 
+        }
+
+        function spawnAnswers() {
+            answersData = []; const dist = 320; const labels = ["ช่อง A", "ช่อง B", "ช่อง C"];
+            currentQuestion.options.forEach((val, i) => {
+                const angle = (i * (Math.PI * 2 / 3)) + (Math.random() * 0.3);
+                answersData.push({
+                    x: player.x + Math.cos(angle) * dist, y: player.y + Math.sin(angle) * dist,
+                    value: val, isCorrect: (val === currentQuestion.ans), radius: 24, slotLabel: labels[i]
+                });
+            });
+        }
+
+        function startGame() {
+            AudioSys.init();
+            difficulty = document.getElementById('diffSelect').value;
+            selectedTable = document.getElementById('tableSelect').value;
+            player.char = CHARACTERS[selectedCharIdx]; player.speed = player.char.speed;
+            
+            if (difficulty === 'easy') { maxLives = 5; ghost.baseSpeed = 70; }
+            else if (difficulty === 'medium') { maxLives = 3; ghost.baseSpeed = 100; }
+            else if (difficulty === 'hard') { maxLives = 3; ghost.baseSpeed = 145; }
+            
+            lives = maxLives; score = 0; 
+            updateHUD();
+            
+            player.x = mapSize/2; player.y = mapSize/2;
+            ghost.x = player.x - 500; ghost.y = player.y - 500; ghost.speed = ghost.baseSpeed;
+            ghost.isActive = true; ghost.isEnraged = false; particles = []; fogs = [];
+
+            const fogCount = difficulty === 'hard' ? 60 : 30;
+            for(let i=0; i<fogCount; i++) {
+                fogs.push({
+                    x: player.x + (Math.random()-0.5)*1500, y: player.y + (Math.random()-0.5)*1500, r: 150 + Math.random() * 300,
+                    vx: (Math.random() - 0.5) * (difficulty==='hard'?40:20), vy: (Math.random() - 0.5) * (difficulty==='hard'?20:10), opacity: 0.05 + Math.random() * 0.15
+                });
+            }
+
+            document.getElementById('uiLayer').style.display = 'flex';
+            document.getElementById('lobbyUI').style.display = 'none';
+            document.getElementById('hudUI').style.display = 'flex';
+            
+            document.getElementById('jumpScareOverlay').style.display = 'none';
+            document.getElementById('winCutsceneOverlay').style.display = 'none';
+            document.getElementById('loseCutsceneOverlay').style.display = 'none';
+            
+            // แสดงผล Touch Joystick เสมอเมื่อเล่นบนหน้าจอมือถือ (กว้างต่ำกว่า 1024px)
+            if (window.innerWidth < 1024) {
+                document.getElementById('joystickContainer').style.display = 'flex';
+            } else {
+                document.getElementById('joystickContainer').style.display = 'none';
+            }
+            
+            generateQuestion();
+            
+            lastTime = performance.now();
+            gameState = 'playing'; 
+        }
+
+        window.addEventListener('keydown', e => { 
+            AudioSys.init();
+            if(e.code in keys) keys[e.code] = true; 
+        });
+        window.addEventListener('keyup', e => { if(e.code in keys) keys[e.code] = false; });
+
+        function update(dt) {
+            if (gameState !== 'playing') return;
+            frameCount++;
+            let dx = 0, dy = 0;
+            
+            // ตรวจสอบการกดคีย์บอร์ด
+            if (keys.KeyW || keys.ArrowUp) dy -= 1; if (keys.KeyS || keys.ArrowDown) dy += 1;
+            if (keys.KeyA || keys.ArrowLeft) dx -= 1; if (keys.KeyD || keys.ArrowRight) dx += 1;
+            
+            if (dx !== 0 && dy !== 0) { const length = Math.sqrt(dx*dx + dy*dy); dx /= length; dy /= length; }
+
+            // ตรวจสอบการใช้งาน Touch Joystick (ลากแบบเลื่อน)
+            if (joystickActive) {
+                dx = joystickVector.x;
+                dy = joystickVector.y;
+            }
+            
+            player.vx = dx * player.speed; player.vy = dy * player.speed;
+            player.x += player.vx * dt; player.y += player.vy * dt;
+
+            player.x = Math.max(player.radius, Math.min(mapSize - player.radius, player.x));
+            player.y = Math.max(player.radius, Math.min(mapSize - player.radius, player.y));
+
+            if (dx !== 0 || dy !== 0) {
+                player.walkAnim += dt * 15;
+                if (performance.now() - player.lastStepTime > 350) { AudioSys.playFootstep(); player.lastStepTime = performance.now(); }
+            } else { player.walkAnim = 0; }
+
+            camera.x = player.x - width / 2; camera.y = player.y - height / 2;
+
+            ambientLight.timer += dt;
+            if (ambientLight.timer > 0.1) {
+                ambientLight.timer = 0;
+                let flickerChance = difficulty === 'hard' ? 0.06 : 0.02;
+                if (Math.random() < flickerChance) ambientLight.flickerValue = 0.4 + Math.random() * 0.6;
+                else ambientLight.flickerValue += (1 - ambientLight.flickerValue) * 0.1;
+            }
+            
+            fogs.forEach(f => {
+                f.x += f.vx * dt; f.y += f.vy * dt;
+                if(f.x < player.x - 1500) f.x = player.x + 1500; if(f.x > player.x + 1500) f.x = player.x - 1500;
+                if(f.y < player.y - 1500) f.y = player.y + 1500; if(f.y > player.y + 1500) f.y = player.y - 1500;
+            });
+
+            if (ghost.isActive) {
+                ghost.floatAnim += dt * 5;
+                let gdx = player.x - ghost.x; let gdy = player.y - ghost.y; let dist = Math.sqrt(gdx*gdx + gdy*gdy);
+                if (dist > 0) { ghost.x += (gdx / dist) * ghost.speed * dt; ghost.y += (gdy / dist) * ghost.speed * dt; }
+
+                if (dist < 400) { 
+                    document.getElementById('uiLayer').classList.add('vignette-danger'); 
+                    let heartbeatInterval = dist < 180 ? 25 : 50;
+                    if(frameCount % heartbeatInterval === 0) AudioSys.playHeartbeat(); 
+                }
+                else { document.getElementById('uiLayer').classList.remove('vignette-danger'); }
+                if (Math.random() < 0.001) AudioSys.playGhostLaugh();
+
+                if (ghost.isEnraged) { ghost.enrageTimer -= dt; if(ghost.enrageTimer <= 0) { ghost.isEnraged = false; ghost.speed = ghost.baseSpeed; } }
+                if (dist < player.radius + ghost.radius) { triggerGameOver(); return; }
+            }
+
+            for (let i = 0; i < answersData.length; i++) {
+                let ans = answersData[i]; let adx = player.x - ans.x; let ady = player.y - ans.y; let adist = Math.sqrt(adx*adx + ady*ady);
+                if (adist < player.radius + ans.radius) { handleAnswer(ans.isCorrect); break; }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function handleAnswer(isCorrect) {
+            if (isCorrect) {
+                AudioSys.playDing(); score += 10; createParticles(player.x, player.y, '#fbbf24'); updateHUD();
+                if (score >= targetScore) { triggerWinCutscene(); } else { generateQuestion(); }
+            } else {
+                AudioSys.playBuzz(); lives--; updateHUD();
+                canvas.classList.add('shake-light');
+                document.getElementById('flashOverlay').classList.remove('flash-red'); void document.getElementById('flashOverlay').offsetWidth; 
+                document.getElementById('flashOverlay').classList.add('flash-red');
+                setTimeout(()=> canvas.classList.remove('shake-light'), 500);
+                
+                ghost.isEnraged = true; ghost.enrageTimer = 3.5; ghost.speed = ghost.baseSpeed * 2.1;
+                createParticles(player.x, player.y, '#ef4444'); 
+                if (lives <= 0) { triggerGameOver(); } else { generateQuestion(); }
+            }
+        }
+
+        function updateHUD() { document.getElementById('scoreDisplay').innerText = score; document.getElementById('livesDisplay').innerText = lives; }
+
+        function createParticles(x, y, color) {
+            for(let i=0; i<25; i++){
+                particles.push({ x: x, y: y, vx: (Math.random()-0.5)*350, vy: (Math.random()-0.5)*350, life: 0.6 + Math.random()*0.4, maxLife: 1.0, color: color });
+            }
+        }
+
+        function drawEntity(context, x, y, radius, headCol, bodyCol, detail, animOffset) {
+            context.save(); context.translate(x, y);
+            context.fillStyle = 'rgba(0,0,0,0.5)'; context.beginPath(); context.ellipse(0, radius, radius, radius/2, 0, 0, Math.PI*2); context.fill();
+            const bob = Math.sin(animOffset) * 2; const tilt = Math.sin(animOffset/2) * 0.1;
+            context.translate(0, bob); context.rotate(tilt);
+            context.fillStyle = bodyCol; context.beginPath(); context.arc(0, radius/2, radius, 0, Math.PI*2); context.fill();
+            context.fillStyle = headCol; context.beginPath(); context.arc(0, -radius/2, radius*0.8, 0, Math.PI*2); context.fill();
+            context.fillStyle = '#000'; context.beginPath(); context.arc(-4, -radius/2 - 2, 2, 0, Math.PI*2); context.fill(); context.beginPath(); context.arc(4, -radius/2 - 2, 2, 0, Math.PI*2); context.fill();
+            
+            if (detail === 'glasses') {
+                context.strokeStyle = 'white'; context.lineWidth = 2;
+                context.beginPath(); context.arc(-4, -radius/2 - 2, 4, 0, Math.PI*2); context.stroke(); context.beginPath(); context.arc(4, -radius/2 - 2, 4, 0, Math.PI*2); context.stroke();
+                context.beginPath(); context.moveTo(-1, -radius/2 - 2); context.lineTo(1, -radius/2 - 2); context.stroke();
+            } else if (detail === 'hat') {
+                context.fillStyle = '#451a03'; context.fillRect(-radius, -radius-2, radius*2, 4); context.fillRect(-radius*0.6, -radius*1.5, radius*1.2, radius);
+            } else if (detail === 'goggles') { context.fillStyle = '#10b981'; context.fillRect(-6, -radius/2 - 4, 12, 6); }
+            context.restore();
+        }
+
+        function drawGhost(context, x, y, radius, animOffset, isEnraged) {
+            context.save(); context.translate(x, y);
+            context.fillStyle = 'rgba(0,0,0,0.5)'; context.beginPath(); context.ellipse(0, radius, radius, radius/2, 0, 0, Math.PI*2); context.fill();
+            context.translate(0, Math.sin(animOffset)*5);
+            context.fillStyle = isEnraged ? 'rgba(220, 38, 38, 0.9)' : 'rgba(200, 200, 200, 0.8)';
+            context.beginPath(); context.arc(0, -radius/2, radius, Math.PI, 0); context.lineTo(radius, radius); context.lineTo(radius*0.5, radius*0.5); context.lineTo(0, radius); context.lineTo(-radius*0.5, radius*0.5); context.lineTo(-radius, radius); context.closePath(); context.fill();
+            context.shadowColor = isEnraged ? 'red' : 'white'; context.shadowBlur = 15;
+            context.fillStyle = isEnraged ? '#000' : 'red';
+            context.beginPath(); context.ellipse(-6, -radius/2, 3, 5, 0, 0, Math.PI*2); context.fill(); context.beginPath(); context.ellipse(6, -radius/2, 3, 5, 0, 0, Math.PI*2); context.fill();
+            context.restore();
+        }
+
+        function drawSafeRoundRect(context, x, y, w, h, r) {
+            context.beginPath();
+            if (typeof context.roundRect === 'function') {
+                context.roundRect(x, y, w, h, r);
+            } else {
+                context.rect(x, y, w, h);
+            }
+            context.fill(); context.stroke();
+        }
+
+        function drawAnswers(context) {
+            answersData.forEach(ans => {
+                context.save(); context.translate(ans.x, ans.y);
+                context.translate(0, Math.sin(frameCount * 0.05 + ans.x) * 4);
+                context.fillStyle = 'rgba(30, 41, 59, 0.6)'; context.strokeStyle = 'rgba(59, 130, 246, 0.5)'; context.lineWidth = 3;
+                context.setLineDash([6, 4]); context.beginPath(); context.arc(0, 0, ans.radius * 1.8, 0, Math.PI * 2); context.fill(); context.stroke(); context.setLineDash([]);
+                context.fillStyle = 'rgba(15, 23, 42, 0.95)'; context.strokeStyle = '#3b82f6'; context.lineWidth = 2; context.shadowColor = 'rgba(59, 130, 246, 0.6)'; context.shadowBlur = 12;
+                
+                drawSafeRoundRect(context, -ans.radius * 1.4, -ans.radius * 0.9, ans.radius * 2.8, ans.radius * 1.8, 8);
+                
+                context.shadowBlur = 0;
+                context.fillStyle = '#94a3b8'; context.font = 'bold 11px Sarabun'; context.textAlign = 'center'; context.fillText(ans.slotLabel, 0, -ans.radius * 0.9 - 6);
+                context.fillStyle = '#ffffff'; context.font = 'bold 24px Sarabun'; context.textBaseline = 'middle'; context.fillText(ans.value, 0, 0);
+                context.restore();
+            });
+        }
+
+        function draw(dt) {
+            ctx.clearRect(0, 0, width, height);
+            if (gameState === 'lobby') {
+                ctx.save(); ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
+                for(let i=0; i<width; i+=50) { ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,height); ctx.stroke(); }
+                for(let i=0; i<height; i+=50) { ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(width,i); ctx.stroke(); }
+                drawEntity(ctx, width/2, height/2 + 100, CHARACTERS[selectedCharIdx].radius * 2, CHARACTERS[selectedCharIdx].colorHead, CHARACTERS[selectedCharIdx].colorBody, CHARACTERS[selectedCharIdx].detail, performance.now()*0.005);
+                ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0,0,width,height);
+                fogs.forEach(f => {
+                    f.x += f.vx * dt; f.y += f.vy * dt;
+                    if(f.x<0) f.x=width; if(f.x>width) f.x=0; if(f.y<0) f.y=height; if(f.y>height) f.y=0;
+                    ctx.fillStyle = `rgba(100,100,100,${f.opacity})`; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI*2); ctx.fill();
+                });
+                ctx.restore(); return;
+            }
+
+            if (gameState !== 'playing') return;
+
+            ctx.save();
+            const gridSize = 100; const startX = - (camera.x % gridSize); const startY = - (camera.y % gridSize);
+            ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
+            for(let x = startX - gridSize; x < width + gridSize; x += gridSize) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
+            for(let y = startY - gridSize; y < height + gridSize; y += gridSize) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
+
+            ctx.translate(-camera.x, -camera.y);
+            drawAnswers(ctx);
+
+            particles.forEach(p => { ctx.globalAlpha = p.life / p.maxLife; ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI*2); ctx.fill(); });
+            ctx.globalAlpha = 1.0;
+            if (ghost.isActive) drawGhost(ctx, ghost.x, ghost.y, ghost.radius, ghost.floatAnim, ghost.isEnraged);
+            drawEntity(ctx, player.x, player.y, player.radius, player.char.colorHead, player.char.colorBody, player.char.detail, player.walkAnim);
+            fogs.forEach(f => { ctx.fillStyle = `rgba(100,110,120,${f.opacity})`; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI*2); ctx.fill(); });
+            ctx.restore(); 
+
+            let lightRadius = (difficulty === 'hard' ? 240 : 340) * ambientLight.flickerValue; 
+            const gradient = ctx.createRadialGradient(width/2, height/2, 0, width/2, height/2, lightRadius);
+            gradient.addColorStop(0, 'rgba(0,0,0,0)'); gradient.addColorStop(0.5, 'rgba(0,0,0,0.4)'); gradient.addColorStop(1, 'rgba(0,0,0,0.96)'); 
+            ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
+            
+            ctx.strokeStyle = 'rgba(0,0,0,1)'; ctx.lineWidth = Math.max(width, height); ctx.beginPath(); ctx.arc(width/2, height/2, lightRadius + ctx.lineWidth/2, 0, Math.PI*2); ctx.stroke();
+            if (ghost.isEnraged) { ctx.fillStyle = 'rgba(255,0,0,0.12)'; ctx.fillRect(0,0,width,height); }
+        }
+
+        // Cinematic Escape Cutscene
+        function triggerWinCutscene() {
+            gameState = 'wincutscene';
+            document.getElementById('uiLayer').style.display = 'none';
+            const winDiv = document.getElementById('winCutsceneOverlay');
+            winDiv.style.display = 'block';
+            
+            AudioSys.playVictoryFanfare();
+            let cutsceneStartTime = 0;
+            const schoolXStart = width / 2;
+            
+            function renderVictory(t) {
+                if (gameState !== 'wincutscene') return;
+                if (!cutsceneStartTime) cutsceneStartTime = t;
+                let elapsed = (t - cutsceneStartTime) / 1000;
+                
+                let skyGrad = winCtx.createLinearGradient(0, 0, 0, height);
+                skyGrad.addColorStop(0, '#0f172a'); skyGrad.addColorStop(0.4, '#311042'); skyGrad.addColorStop(0.7, '#701a28'); skyGrad.addColorStop(1, '#f59e0b');
+                winCtx.fillStyle = skyGrad; winCtx.fillRect(0, 0, width, height);
+                
+                winCtx.fillStyle = '#090d16'; winCtx.fillRect(0, height * 0.75, width, height * 0.25);
+                
+                winCtx.save();
+                let schoolScale = Math.max(0.2, 1 - elapsed * 0.15);
+                let schoolX = schoolXStart - (elapsed * 120);
+                winCtx.translate(schoolX, height * 0.75); winCtx.scale(schoolScale, schoolScale);
+                winCtx.fillStyle = '#020617'; winCtx.fillRect(-200, -250, 400, 250); winCtx.fillRect(-120, -320, 240, 70);
+                winCtx.strokeStyle = '#1e293b'; winCtx.lineWidth = 6; winCtx.beginPath(); winCtx.arc(0, -285, 20, 0, Math.PI*2); winCtx.stroke();
+                winCtx.fillStyle = 'rgba(239, 68, 68, 0.15)'; winCtx.fillRect(-150, -200, 50, 40); winCtx.fillRect(-50, -200, 50, 40); winCtx.fillRect(50, -200, 50, 40); winCtx.fillRect(100, -200, 50, 40);
+                winCtx.restore();
+                
+                let sunGlow = winCtx.createRadialGradient(width, height*0.7, 10, width, height*0.7, 300);
+                sunGlow.addColorStop(0, 'rgba(253, 224, 71, 0.6)'); sunGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+                winCtx.fillStyle = sunGlow; winCtx.fillRect(0, 0, width, height);
+
+                let runAnimOffset = t * 0.02; let charX = width * 0.45; let charY = height * 0.73;
+                drawEntity(winCtx, charX, charY, player.char.radius * 2.2, player.char.colorHead, player.char.colorBody, player.char.detail, runAnimOffset);
+                
+                winCtx.fillStyle = '#ffffff'; winCtx.font = 'extrabold 32px Sarabun'; winCtx.textAlign = 'center'; winCtx.shadowColor = 'black'; winCtx.shadowBlur = 8;
+                winCtx.fillText(`✨ ${player.char.name} และทุกคนสามารถแก้ปริศนาหนีรอดออกมาสำเร็จ! ✨`, width / 2, height * 0.2);
+                winCtx.font = 'bold 18px Sarabun'; winCtx.fillStyle = '#94a3b8'; winCtx.fillText("แสงแรกแห่งรุ่งอรุณขับไล่ความมืดมิดในโรงเรียนร้างไปจนหมดสิ้น...", width / 2, height * 0.26);
+                winCtx.shadowBlur = 0;
+
+                if (elapsed < 4.5) requestAnimationFrame(renderVictory); else showVictoryUI();
+            }
+            requestAnimationFrame(renderVictory);
+        }
+
+        function showVictoryUI() {
+            gameState = 'gameover';
+            document.getElementById('winCutsceneOverlay').style.display = 'none';
+            playCount++; localStorage.setItem('ghostMath_playCount', playCount);
+            if (score > highScore) { highScore = score; localStorage.setItem('ghostMath_highScore', highScore); }
+
+            Swal.fire({
+                title: '<span style="color:#22c55e; font-size: 1.8em; text-shadow: 0 0 10px rgba(34,197,94,0.6);">🎉 ชนะภารกิจสำเร็จ! 🎉</span>',
+                html: `
+                    <div class="text-white text-lg space-y-3">
+                        <p class="text-xl text-yellow-400 font-bold">ทุกคนหนีรอดออกจากโรงเรียนได้อย่างปลอดภัย!</p>
+                        <p class="text-gray-300">ความรู้สูตรคูณของคุณช่วยชีวิตทุกคนไว้ได้ทันเวลา</p>
+                        <hr class="border-gray-700 my-2">
+                        <p class="text-sm text-gray-400">คะแนนที่ทำได้: <span class="text-white font-bold">${score}</span></p>
+                        <p class="text-sm text-gray-400">คะแนนสูงสุดตลอดกาล: ${highScore}</p>
+                    </div>
+                `,
+                background: '#0b0f19', showCancelButton: true, confirmButtonText: '💥 เล่นใหม่อีกรอบ', cancelButtonText: '🚪 กลับหน้าล็อบบี้',
+                confirmButtonColor: '#22c55e', cancelButtonColor: '#374151', allowOutsideClick: false
+            }).then((result) => { if (result.isConfirmed) { startGame(); } else { resetToLobby(); } });
+        }
+
+        function triggerGameOver() {
+            gameState = 'jumpscare';
+            document.getElementById('uiLayer').style.display = 'none';
+            const jsDiv = document.getElementById('jumpScareOverlay');
+            jsDiv.style.display = 'block'; jsDiv.classList.add('shake-heavy');
+            AudioSys.playScream();
+            
+            playCount++; localStorage.setItem('ghostMath_playCount', playCount);
+            if (score > highScore) { highScore = score; localStorage.setItem('ghostMath_highScore', highScore); }
+            
+            let jsTime = 0;
+            function renderJS(t) {
+                if (gameState !== 'jumpscare') return;
+                if(!jsTime) jsTime = t; let dt = (t - jsTime)/1000;
+                jsCtx.fillStyle = 'black'; jsCtx.fillRect(0,0,width,height);
+                if(Math.random()>0.8) { jsCtx.fillStyle = 'rgba(255,0,0,0.5)'; jsCtx.fillRect(0,0,width,height); }
+
+                let scale = 1 + dt * 11;
+                jsCtx.save(); jsCtx.translate(width/2, height/2); jsCtx.scale(scale, scale);
+                jsCtx.fillStyle = 'white'; jsCtx.beginPath(); jsCtx.arc(0,0, 50, 0, Math.PI*2); jsCtx.fill();
+                jsCtx.fillStyle = 'black'; jsCtx.beginPath(); jsCtx.ellipse(-20, -10, 10, 20, 0, 0, Math.PI*2); jsCtx.fill(); jsCtx.beginPath(); jsCtx.ellipse(20, -10, 10, 20, 0, 0, Math.PI*2); jsCtx.fill();
+                jsCtx.fillStyle = 'red'; jsCtx.beginPath(); jsCtx.arc(-20, -10, 3, 0, Math.PI*2); jsCtx.fill(); jsCtx.beginPath(); jsCtx.arc(20, -10, 3, 0, Math.PI*2); jsCtx.fill();
+                jsCtx.fillStyle = 'black'; jsCtx.beginPath(); jsCtx.ellipse(0, 20, 15, 25, 0, 0, Math.PI*2); jsCtx.fill();
+                jsCtx.restore();
+
+                if (dt < 1.4) requestAnimationFrame(renderJS); else triggerLoseCutscene();
+            }
+            requestAnimationFrame(renderJS);
+        }
+
+        function triggerLoseCutscene() {
+            gameState = 'losecutscene';
+            document.getElementById('jumpScareOverlay').style.display = 'none';
+            document.getElementById('jumpScareOverlay').classList.remove('shake-heavy');
+            
+            const loseDiv = document.getElementById('loseCutsceneOverlay');
+            loseDiv.style.display = 'block';
+            
+            let loseStartTime = 0;
+            let crunchPlayed = false;
+            
+            function renderLose(t) {
+                if (gameState !== 'losecutscene') return;
+                if (!loseStartTime) loseStartTime = t;
+                let elapsed = (t - loseStartTime) / 1000;
+                
+                loseCtx.fillStyle = '#050000';
+                loseCtx.fillRect(0, 0, width, height);
+                
+                let centerX = width / 2;
+                let centerY = height / 2;
+                
+                loseCtx.save();
+                if (elapsed >= 1.0 && elapsed < 2.2) {
+                    let shakeAmt = 15;
+                    loseCtx.translate((Math.random() - 0.5) * shakeAmt, (Math.random() - 0.5) * shakeAmt);
+                }
+                
+                let charSizeScale = 3.5;
+                let charYOffset = 60;
+                drawEntity(loseCtx, centerX, centerY + charYOffset, player.char.radius * charSizeScale, player.char.colorHead, player.char.colorBody, player.char.detail, 0);
+                
+                loseCtx.fillStyle = 'white';
+                loseCtx.beginPath(); loseCtx.arc(centerX - 15, centerY - 5, 10, 0, Math.PI*2); loseCtx.arc(centerX + 15, centerY - 5, 10, 0, Math.PI*2); loseCtx.fill();
+                loseCtx.fillStyle = 'black';
+                loseCtx.beginPath(); loseCtx.arc(centerX - 15, centerY - 5, 3, 0, Math.PI*2); loseCtx.arc(centerX + 15, centerY - 5, 3, 0, Math.PI*2); loseCtx.fill();
+
+                let ghostY = centerY - 250 + (Math.min(1.0, elapsed) * 230);
+                
+                if (elapsed < 1.0) {
+                    loseCtx.fillStyle = 'rgba(220, 38, 38, 0.85)';
+                    loseCtx.beginPath();
+                    loseCtx.arc(centerX, ghostY, 110, Math.PI, 0);
+                    loseCtx.lineTo(centerX + 110, ghostY + 60);
+                    loseCtx.lineTo(centerX - 110, ghostY + 60);
+                    loseCtx.closePath(); loseCtx.fill();
+                    
+                    loseCtx.fillStyle = '#ffffff';
+                    for(let i = -100; i <= 100; i += 25) {
+                        loseCtx.beginPath();
+                        loseCtx.moveTo(centerX + i, ghostY);
+                        loseCtx.lineTo(centerX + i + 12, ghostY + 28);
+                        loseCtx.lineTo(centerX + i + 25, ghostY);
+                        loseCtx.fill();
+                    }
+                } else {
+                    if(!crunchPlayed) { AudioSys.playCrunch(); crunchPlayed = true; }
+                    
+                    if (elapsed < 1.3) {
+                        loseCtx.fillStyle = 'rgba(255, 0, 0, 0.7)';
+                        loseCtx.fillRect(0, 0, width, height);
+                    }
+                    
+                    loseCtx.fillStyle = '#1e0202';
+                    loseCtx.beginPath(); loseCtx.arc(centerX, centerY - 30, 130, 0, Math.PI*2); loseCtx.fill();
+                    
+                    loseCtx.fillStyle = '#b91c1c';
+                    for(let i=0; i<15; i++) {
+                        let pAngle = Math.random() * Math.PI * 2;
+                        let pDist = 40 + (elapsed * 180) * (0.4 + Math.random()*0.6);
+                        loseCtx.beginPath();
+                        loseCtx.arc(centerX + Math.cos(pAngle)*pDist, (centerY - 20) + Math.sin(pAngle)*pDist, 6 + Math.random()*8, 0, Math.PI*2);
+                        loseCtx.fill();
+                    }
+                }
+                
+                loseCtx.restore();
+                
+                loseCtx.fillStyle = '#ef4444'; loseCtx.font = 'extrabold 36px Sarabun'; loseCtx.textAlign = 'center';
+                loseCtx.shadowColor = 'black'; loseCtx.shadowBlur = 10;
+                loseCtx.fillText("💥 อ๊ากกก! โดนผีกัดหัวเข้าเต็มๆ! 💥", width / 2, height * 0.18);
+                
+                loseCtx.font = 'medium 18px Sarabun'; loseCtx.fillStyle = '#94a3b8';
+                loseCtx.fillText(`${player.char.name} พลาดท่าถูกความมืดมิดกลืนกินในวินาทีสุดท้าย...`, width / 2, height * 0.25);
+                loseCtx.shadowBlur = 0;
+
+                if (elapsed < 3.2) requestAnimationFrame(renderLose); else showGameOverUI();
+            }
+            requestAnimationFrame(renderLose);
+        }
+
+        function showGameOverUI() {
+            gameState = 'gameover';
+            document.getElementById('loseCutsceneOverlay').style.display = 'none';
+            
+            Swal.fire({
+                title: '<span style="color:#b91c1c; font-size: 2em; text-shadow: 0 0 10px red;">เกมโอเวอร์!</span>',
+                html: `
+                    <div class="text-white text-lg space-y-2">
+                        <p>คุณหนีผีสูตรคูณไม่พ้น และโดนเขมือบหัวไปแล้ว!</p>
+                        <p class="text-2xl mt-4">คะแนนของคุณ: <span class="text-yellow-400 font-bold">${score}</span></p>
+                        <p class="text-sm text-gray-400">คะแนนสูงสุด: ${highScore}</p>
+                    </div>
+                `,
+                background: '#111', showCancelButton: true, confirmButtonText: '💥 เล่นอีกครั้งทันที', cancelButtonText: '🚪 กลับล็อบบี้',
+                confirmButtonColor: '#b91c1c', cancelButtonColor: '#374151', allowOutsideClick: false
+            }).then((result) => { if (result.isConfirmed) { startGame(); } else { resetToLobby(); } });
+        }
+
+        function resetToLobby() {
+            gameState = 'lobby';
+            document.getElementById('uiLayer').style.display = 'flex';
+            document.getElementById('lobbyUI').style.display = 'flex';
+            document.getElementById('hudUI').style.display = 'none';
+            document.getElementById('joystickContainer').style.display = 'none';
+            
+            document.getElementById('uiLayer').classList.remove('vignette-danger');
+            
+            document.getElementById('highScoreText').innerText = highScore;
+            document.getElementById('playCountText').innerText = playCount;
+            initLobbyFogs();
+        }
+
+        function loop(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = Math.min((timestamp - lastTime) / 1000, 0.1); lastTime = timestamp;
+            if (gameState === 'lobby' || gameState === 'playing') { update(dt); draw(dt); }
+            requestAnimationFrame(loop);
+        }
+
+        document.getElementById('highScoreText').innerText = highScore;
+        document.getElementById('playCountText').innerText = playCount;
+        document.getElementById('startBtn').addEventListener('click', () => { startGame(); });
+        document.getElementById('ruleBtn').addEventListener('click', () => {
+            Swal.fire({
+                title: 'กติกาการเล่น',
+                html: `
+                    <div class="text-left text-sm text-gray-200 space-y-2">
+                        <p>1. ควบคุมตัวละครด้วยปุ่ม <b>WASD / ลูกศร</b> หรือ <b>จอยสติ๊กสัมผัส (ลากเลื่อน)</b> ทางซ้ายล่างของจอ</p>
+                        <p>2. สังเกตโจทย์ด้านบน และเดินไปเหยียบ <b>"ช่องคำตอบ"</b> บนพื้นที่มีตัวเลขถูกต้อง</p>
+                        <p>3. หากตอบผิด พลังใจลดลง และผีจะคลั่งเร่งความเร็วตามคุณทันที!</p>
+                        <p>4. 🛡️ <b>เงื่อนไขการชนะ:</b> สะสมคะแนนจากการตอบถูกให้ครบ <b>100 คะแนน</b> เพื่อผ่านด่านและรับชมคัดซีนวิ่งหนีรอดชีวิต!</p>
+                    </div>
+                `,
+                background: '#111', confirmButtonText: 'เข้าใจแล้ว', confirmButtonColor: '#2563eb'
+            });
+        });
+
+        requestAnimationFrame(loop);
+    </script>
+</body>
+</html>
